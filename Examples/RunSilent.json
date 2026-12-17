@@ -1,0 +1,21 @@
+﻿{
+  "version": 1,
+  "settings": {
+    "continueOnError": false,
+    "timeoutSeconds": 3600,
+    "logging": {
+      "level": "Info",
+      "directory": null,
+      "retentionDays": 30
+    }
+  },
+  "commands": [
+    {
+      "name": "Example PowerShell Script",
+      "file": "powershell.exe",
+      "arguments": "-NoProfile -ExecutionPolicy Bypass -File \"Scripts\\Example.ps1\"",
+      "workingDirectory": ".",
+      "timeoutSeconds": 300
+    }
+  ]
+}
