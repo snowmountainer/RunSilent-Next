@@ -1,0 +1,39 @@
+﻿name: RunSilent Next CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build RunSilent Next
+        run: .\Build.cmd
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: RunSilent-Next-Windows-x64
+          path: Build/RunSilent.exe
+          if-no-files-found: error
+          retention-days: 14
