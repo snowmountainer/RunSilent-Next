@@ -27,6 +27,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Validate example configuration
+        shell: pwsh
+        run: ./scripts/Validate-ExampleConfiguration.ps1
+
       - name: Build RunSilent Next
         run: .\Build.cmd
 
@@ -37,3 +41,4 @@ jobs:
           path: Build/RunSilent.exe
           if-no-files-found: error
           retention-days: 14
+
