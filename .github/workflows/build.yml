@@ -33,7 +33,11 @@ jobs:
 
       - name: Build RunSilent Next
         run: .\Build.cmd
-
+	
+      - name: Run runtime smoke test
+        shell: pwsh
+        run: ./scripts/Test-RuntimeSmoke.ps1
+	
       - name: Upload executable
         uses: actions/upload-artifact@v7
         with:
