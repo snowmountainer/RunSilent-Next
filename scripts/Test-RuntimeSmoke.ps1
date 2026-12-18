@@ -54,8 +54,16 @@ Set-Content -LiteralPath $MarkerPath -Value "passed" -NoNewline
 
     Write-Host 'Starting RunSilent runtime smoke test...' -ForegroundColor Cyan
 
-    & $executablePath $configPath
-    $exitCode = $LASTEXITCODE
+    $process = Start-Process `
+        -FilePath $executablePath `
+        -ArgumentList ('"{0}"' -f $configPath) `
+        -Wait `
+        -PassThru `
+        -NoNewWindow
+
+    $exitCode = $process.ExitCode
+
+    Write-Host "RunSilent process exit code: $exitCode"
 
     if ($exitCode -ne 0) {
         throw "RunSilent returned unexpected exit code: $exitCode"
