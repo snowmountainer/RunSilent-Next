@@ -200,6 +200,75 @@ Set-Content -LiteralPath $MarkerPath -Value "second-command-executed"
         Write-Host "continueOnError=$scenario passed. ExitCode=42" -ForegroundColor Green
     }
 
+
+    # Verify timeout handling and stop-on-error behavior.
+    $timeoutConfig = Join-Path $testRoot 'RunSilent-timeout.json'
+    $timeoutMarker = Join-Path $testRoot 'timeout-second-command.marker'
+
+    $timeoutConfiguration = @{
+        version = 1
+        settings = @{
+            continueOnError = $false
+            timeoutSeconds = 60
+            logging = @{
+                level = 'Debug'
+                directory = 'Logs-timeout'
+                retentionDays = 0
+            }
+        }
+        commands = @(
+            @{
+                name = 'Intentional Timeout'
+                file = 'powershell.exe'
+                arguments = '-NoProfile -NonInteractive -Command "Start-Sleep -Seconds 15"'
+                workingDirectory = '.'
+                timeoutSeconds = 2
+            },
+            @{
+                name = 'Command After Timeout'
+                file = 'powershell.exe'
+                arguments = "-NoProfile -NonInteractive -Command `"Set-Content -LiteralPath '$timeoutMarker' -Value 'executed'`""
+                workingDirectory = '.'
+            }
+        )
+    }
+
+    $timeoutConfiguration |
+        ConvertTo-Json -Depth 8 |
+        Set-Content -LiteralPath $timeoutConfig -Encoding utf8
+
+    $timeoutProcess = Start-Process `
+        -FilePath $executablePath `
+        -ArgumentList ('"{0}"' -f $timeoutConfig) `
+        -Wait `
+        -PassThru `
+        -NoNewWindow
+
+    if ($timeoutProcess.ExitCode -ne 5) {
+        throw "Timeout test: expected exit code 5, received $($timeoutProcess.ExitCode)"
+    }
+
+    if (Test-Path -LiteralPath $timeoutMarker) {
+        throw 'Timeout test: second command should not have executed.'
+    }
+
+    $timeoutLogDirectory = Join-Path $testRoot 'Logs-timeout'
+    $timeoutLogFiles = @(Get-ChildItem -LiteralPath $timeoutLogDirectory -Filter 'RunSilent_*.log' -File)
+
+    if ($timeoutLogFiles.Count -ne 1) {
+        throw "Timeout test: expected exactly one log file, found $($timeoutLogFiles.Count)"
+    }
+
+    $timeoutLogContent = [System.IO.File]::ReadAllText($timeoutLogFiles[0].FullName)
+
+    if ($timeoutLogContent -notmatch 'timed out after 2 seconds') {
+        throw 'Timeout test: expected timeout entry was not found in the log.'
+    }
+
+    Write-Host 'Timeout handling passed. ExitCode=5' -ForegroundColor Green
+    Write-Host 'Command after timeout was not executed.' -ForegroundColor Green
+    Write-Host 'Timeout CMTrace entry verified.' -ForegroundColor Green
+
     Write-Host 'Runtime smoke test passed.' -ForegroundColor Green
     Write-Host "Executable exit code: $exitCode"
     Write-Host 'Marker file: created and verified'
