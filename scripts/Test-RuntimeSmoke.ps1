@@ -126,6 +126,80 @@ Set-Content -LiteralPath $MarkerPath -Value "passed" -NoNewline
         throw 'Successful command exit code was not found in the log.'
     }
 
+
+    # Verify continueOnError behavior.
+    $failureScript = Join-Path $testRoot 'FailureTest.ps1'
+    $successScript = Join-Path $testRoot 'SecondTest.ps1'
+
+    @'
+exit 42
+'@ | Set-Content -LiteralPath $failureScript -Encoding utf8
+
+    @'
+param([string]$MarkerPath)
+Set-Content -LiteralPath $MarkerPath -Value "second-command-executed"
+'@ | Set-Content -LiteralPath $successScript -Encoding utf8
+
+    foreach ($continueOnError in @($false, $true)) {
+        $scenario = $continueOnError.ToString().ToLowerInvariant()
+        $scenarioConfig = Join-Path $testRoot "RunSilent-$scenario.json"
+        $scenarioMarker = Join-Path $testRoot "second-$scenario.marker"
+
+        $scenarioConfiguration = @{
+            version = 1
+            settings = @{
+                continueOnError = $continueOnError
+                timeoutSeconds = 60
+                logging = @{
+                    level = 'Debug'
+                    directory = "Logs-$scenario"
+                    retentionDays = 0
+                }
+            }
+            commands = @(
+                @{
+                    name = 'Intentional Failure'
+                    file = 'powershell.exe'
+                    arguments = "-NoProfile -NonInteractive -File `"$failureScript`""
+                    workingDirectory = '.'
+                },
+                @{
+                    name = 'Second Command'
+                    file = 'powershell.exe'
+                    arguments = "-NoProfile -NonInteractive -File `"$successScript`" -MarkerPath `"$scenarioMarker`""
+                    workingDirectory = '.'
+                }
+            )
+        }
+
+        $scenarioConfiguration |
+            ConvertTo-Json -Depth 8 |
+            Set-Content -LiteralPath $scenarioConfig -Encoding utf8
+
+        $scenarioProcess = Start-Process `
+            -FilePath $executablePath `
+            -ArgumentList ('"{0}"' -f $scenarioConfig) `
+            -Wait `
+            -PassThru `
+            -NoNewWindow
+
+        if ($scenarioProcess.ExitCode -ne 42) {
+            throw "continueOnError=$scenario : expected exit code 42, received $($scenarioProcess.ExitCode)"
+        }
+
+        $markerExists = Test-Path -LiteralPath $scenarioMarker -PathType Leaf
+
+        if ($continueOnError -and -not $markerExists) {
+            throw 'continueOnError=true: second command was not executed.'
+        }
+
+        if (-not $continueOnError -and $markerExists) {
+            throw 'continueOnError=false: second command should not have executed.'
+        }
+
+        Write-Host "continueOnError=$scenario passed. ExitCode=42" -ForegroundColor Green
+    }
+
     Write-Host 'Runtime smoke test passed.' -ForegroundColor Green
     Write-Host "Executable exit code: $exitCode"
     Write-Host 'Marker file: created and verified'
