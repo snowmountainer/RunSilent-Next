@@ -338,6 +338,74 @@ Set-Content -LiteralPath $MarkerPath -Value "second-command-executed"
     Write-Host 'Start failure CMTrace entry verified.' -ForegroundColor Green
 
 
+    # Verify fallback from an unusable configured log directory to ProgramData.
+    $fallbackConfig = Join-Path $testRoot 'RunSilent-fallback.json'
+    $blockedLogPath = Join-Path $testRoot 'BlockedLogDirectory'
+
+    # Create a file where RunSilent expects a directory.
+    Set-Content -LiteralPath $blockedLogPath -Value 'This is intentionally not a directory.'
+
+    $fallbackConfiguration = @{
+        version = 1
+        settings = @{
+            continueOnError = $false
+            timeoutSeconds = 60
+            logging = @{
+                level = 'Debug'
+                directory = $blockedLogPath
+                retentionDays = 0
+            }
+        }
+        commands = @(
+            @{
+                name = 'Logging Fallback Test'
+                file = 'powershell.exe'
+                arguments = '-NoProfile -NonInteractive -Command "Write-Output ''Logging fallback test executed.''"'
+                workingDirectory = '.'
+            }
+        )
+    }
+
+    $fallbackConfiguration |
+        ConvertTo-Json -Depth 8 |
+        Set-Content -LiteralPath $fallbackConfig -Encoding utf8
+
+    $fallbackProcess = Start-Process `
+        -FilePath $executablePath `
+        -ArgumentList ('"{0}"' -f $fallbackConfig) `
+        -Wait `
+        -PassThru `
+        -NoNewWindow
+
+    if ($fallbackProcess.ExitCode -ne 0) {
+        throw "Logging fallback test: expected exit code 0, received $($fallbackProcess.ExitCode)"
+    }
+
+    $commonData = [Environment]::GetFolderPath(
+        [Environment+SpecialFolder]::CommonApplicationData
+    )
+
+    $expectedFallbackDirectory = Join-Path $commonData 'RunSilent\Logs'
+
+    $fallbackLogFiles = @(
+        Get-ChildItem -LiteralPath $expectedFallbackDirectory `
+            -Filter "RunSilent_*_$($fallbackProcess.Id).log" `
+            -File
+    )
+
+    if ($fallbackLogFiles.Count -ne 1) {
+        throw "Logging fallback test: expected one log in '$expectedFallbackDirectory', found $($fallbackLogFiles.Count)"
+    }
+
+    $fallbackLogContent = [System.IO.File]::ReadAllText($fallbackLogFiles[0].FullName)
+
+    if ($fallbackLogContent -notmatch 'Logging fallback test executed\.') {
+        throw 'Logging fallback test: child process output was not found in the fallback log.'
+    }
+
+    Write-Host 'Configured log directory failure handled.' -ForegroundColor Green
+    Write-Host "ProgramData fallback verified: $($fallbackLogFiles[0].FullName)" -ForegroundColor Green
+
     Write-Host 'Runtime smoke test passed.' -ForegroundColor Green
     Write-Host "Executable exit code: $exitCode"
     Write-Host 'Marker file: created and verified'
