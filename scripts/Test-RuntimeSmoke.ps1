@@ -269,6 +269,75 @@ Set-Content -LiteralPath $MarkerPath -Value "second-command-executed"
     Write-Host 'Command after timeout was not executed.' -ForegroundColor Green
     Write-Host 'Timeout CMTrace entry verified.' -ForegroundColor Green
 
+
+    # Verify executable start failure and stop-on-error behavior.
+    $startFailureConfig = Join-Path $testRoot 'RunSilent-startfailure.json'
+    $startFailureMarker = Join-Path $testRoot 'startfailure-second-command.marker'
+    $missingExecutable = Join-Path $testRoot 'does-not-exist.exe'
+
+    $startFailureConfiguration = @{
+        version = 1
+        settings = @{
+            continueOnError = $false
+            timeoutSeconds = 60
+            logging = @{
+                level = 'Debug'
+                directory = 'Logs-startfailure'
+                retentionDays = 0
+            }
+        }
+        commands = @(
+            @{
+                name = 'Missing Executable'
+                file = $missingExecutable
+                workingDirectory = '.'
+            },
+            @{
+                name = 'Command After Start Failure'
+                file = 'powershell.exe'
+                arguments = "-NoProfile -NonInteractive -Command `"Set-Content -LiteralPath '$startFailureMarker' -Value 'executed'`""
+                workingDirectory = '.'
+            }
+        )
+    }
+
+    $startFailureConfiguration |
+        ConvertTo-Json -Depth 8 |
+        Set-Content -LiteralPath $startFailureConfig -Encoding utf8
+
+    $startFailureProcess = Start-Process `
+        -FilePath $executablePath `
+        -ArgumentList ('"{0}"' -f $startFailureConfig) `
+        -Wait `
+        -PassThru `
+        -NoNewWindow
+
+    if ($startFailureProcess.ExitCode -ne 4) {
+        throw "Start failure test: expected exit code 4, received $($startFailureProcess.ExitCode)"
+    }
+
+    if (Test-Path -LiteralPath $startFailureMarker) {
+        throw 'Start failure test: second command should not have executed.'
+    }
+
+    $startFailureLogDirectory = Join-Path $testRoot 'Logs-startfailure'
+    $startFailureLogFiles = @(Get-ChildItem -LiteralPath $startFailureLogDirectory -Filter 'RunSilent_*.log' -File)
+
+    if ($startFailureLogFiles.Count -ne 1) {
+        throw "Start failure test: expected exactly one log file, found $($startFailureLogFiles.Count)"
+    }
+
+    $startFailureLogContent = [System.IO.File]::ReadAllText($startFailureLogFiles[0].FullName)
+
+    if ($startFailureLogContent -notmatch 'failed to start or execute: Missing Executable') {
+        throw 'Start failure test: expected error entry was not found in the log.'
+    }
+
+    Write-Host 'Executable start failure passed. ExitCode=4' -ForegroundColor Green
+    Write-Host 'Command after start failure was not executed.' -ForegroundColor Green
+    Write-Host 'Start failure CMTrace entry verified.' -ForegroundColor Green
+
+
     Write-Host 'Runtime smoke test passed.' -ForegroundColor Green
     Write-Host "Executable exit code: $exitCode"
     Write-Host 'Marker file: created and verified'
